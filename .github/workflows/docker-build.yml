@@ -28,7 +28,10 @@ jobs:
     # - name: Lint and Test
     #   run: npm test
 
+    # Pull requests only build the image. Pushing :latest from a PR would replace the
+    # image the cluster deploys from (imagePullPolicy: Always) before the PR is merged.
     - name: Log in to Docker Hub
+      if: github.event_name == 'push'
       uses: docker/login-action@v2
       with:
         username: ${{ secrets.DOCKER_USERNAME }}
@@ -38,4 +41,5 @@ jobs:
       run: docker build --build-arg GITHUB_SECRET=${{ secrets.GITHUB_SECRET }} --build-arg PORT=${{ vars.PORT }} -t ${{ secrets.DOCKER_USERNAME }}/whale-k8s-webhook-server:latest .
 
     - name: Push Docker image
+      if: github.event_name == 'push'
       run: docker push ${{ secrets.DOCKER_USERNAME }}/whale-k8s-webhook-server:latest

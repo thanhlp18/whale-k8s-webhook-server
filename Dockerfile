@@ -1,9 +1,11 @@
 # Use an official Node.js runtime as the base image
 FROM node:18-alpine
 
-# Install kubectl
+# Install kubectl. Pinned to the cluster's version (k3s v1.36.2) so a rebuild does not
+# silently pick up whatever "stable" is that day.
+ARG KUBECTL_VERSION=v1.36.2
 RUN apk add --no-cache curl && \
-    curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl" && \
+    curl -fLO "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl" && \
     install -o root -g root -m 0755 kubectl /usr/local/bin/kubectl && \
     rm kubectl
 
