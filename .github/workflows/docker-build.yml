@@ -13,12 +13,16 @@ permissions:
 
 env:
   # Registry + image name live here only (a move to another registry changes these lines).
-  IMAGE: docker.io/thanhlp188/whale-k8s-webhook-server
+  REGISTRY: asia-southeast1-docker.pkg.dev
+  IMAGE: asia-southeast1-docker.pkg.dev/vsdp-application/viethope/whale-k8s-webhook-server
 
 jobs:
   build:
     runs-on: ubuntu-latest
     environment: Development
+    permissions:
+      contents: read
+      id-token: write # WIF: exchange the GitHub OIDC token for a short-lived GAR push token
 
     steps:
     - name: Checkout repository
@@ -36,7 +40,7 @@ jobs:
       run: npm test
 
     - name: Build Docker image
-      run: docker build -t "$IMAGE:latest" -t "$IMAGE:${{ github.sha }}" .
+      run: docker build -t "$IMAGE:latest" -t "$IMAGE:${GITHUB_SHA::7}" .
 
     # Start the built image with a throwaway secret and an allowlist entry, then check
     # it serves, rejects a bad secret and rejects an injection attempt before kubectl runs.
@@ -57,15 +61,25 @@ jobs:
 
     # Pull requests only build the image. Pushing :latest from a PR would replace the
     # image the cluster deploys from (imagePullPolicy: Always) before the PR is merged.
-    - name: Log in to Docker Hub
+    - name: Authenticate to Google Cloud
+      if: github.event_name == 'push'
+      id: gcp
+      uses: google-github-actions/auth@v2
+      with:
+        workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+        service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+        token_format: access_token
+
+    - name: Log in to Artifact Registry
       if: github.event_name == 'push'
       uses: docker/login-action@v3
       with:
-        username: ${{ secrets.DOCKER_USERNAME }}
-        password: ${{ secrets.DOCKER_PASSWORD }}
+        registry: ${{ env.REGISTRY }}
+        username: oauth2accesstoken
+        password: ${{ steps.gcp.outputs.access_token }}
 
     - name: Push Docker image
       if: github.event_name == 'push'
       run: |
-        docker push "$IMAGE:${{ github.sha }}"
+        docker push "$IMAGE:${GITHUB_SHA::7}"
         docker push "$IMAGE:latest"
