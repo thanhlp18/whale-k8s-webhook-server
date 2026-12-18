@@ -5,8 +5,10 @@ FROM node:18-alpine
 ARG KUBECTL_VERSION=v1.36.2
 RUN apk add --no-cache curl && \
     curl -fLO "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl" && \
+    curl -fLO "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl.sha256" && \
+    echo "$(cat kubectl.sha256)  kubectl" | sha256sum -c - && \
     install -o root -g root -m 0755 kubectl /usr/local/bin/kubectl && \
-    rm kubectl
+    rm kubectl kubectl.sha256
 
 WORKDIR /usr/src/app
 
