@@ -1,19 +1,17 @@
-const express = require('express');
-const bodyParser = require('body-parser');
-const webhookRoutes = require('./routes/webhook');
+const { loadConfig, validateConfig } = require("./config");
+const { createApp } = require("./app");
 
-const app = express();
+const config = loadConfig();
+const problems = validateConfig(config);
+if (problems.length > 0) {
+  problems.forEach((problem) => console.error(`Config error: ${problem}`));
+  process.exit(1);
+}
 
-app.use(bodyParser.json());
-app.use('/webhook', webhookRoutes);
-
-app.get('/', (req, res) => {
-    res.send('Webhook server is running');
+createApp({ config }).listen(config.port, () => {
+  console.log(
+    `Server is running on port ${config.port}; ` +
+      `${config.allowedTargets.length} allowed targets; ` +
+      `old secret ${config.webhookSecretOld ? "accepted" : "not set"}`
+  );
 });
-
-const port = process.env.PORT || 3000;
-app.listen(port, () => {
-    console.log(`Server is running on port ${port}`);
-});
-
-module.exports = app;

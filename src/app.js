@@ -1,14 +1,23 @@
-const express = require('express');
-const bodyParser = require('body-parser');
-const webhookRoutes = require('./routes/webhook');
+const express = require("express");
+const { createWebhookRouter } = require("./routes/webhook");
 
-const app = express();
+const createApp = (options) => {
+  const app = express();
+  app.disable("x-powered-by");
+  app.use(express.json({ limit: "16kb" }));
+  app.use("/webhook", createWebhookRouter(options));
 
-app.use(bodyParser.json());
-app.use('/webhook', webhookRoutes);
+  app.get("/", (req, res) => {
+    res.send("Webhook server is running");
+  });
 
-app.get('/', (req, res) => {
-    res.send('Webhook server is running');
-});
+  // Malformed JSON and other errors: reply without a stack trace.
+  // eslint-disable-next-line no-unused-vars
+  app.use((err, req, res, next) => {
+    res.status(err.status && err.status < 500 ? err.status : 500).send("Bad request");
+  });
 
-module.exports = app;
+  return app;
+};
+
+module.exports = { createApp };

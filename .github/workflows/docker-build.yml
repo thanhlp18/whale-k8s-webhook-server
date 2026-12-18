@@ -8,6 +8,13 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
+env:
+  # Registry + image name live here only (a move to another registry changes these lines).
+  IMAGE: docker.io/thanhlp188/whale-k8s-webhook-server
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -15,31 +22,50 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v3
+      uses: actions/checkout@v4
 
     - name: Set up Node.js
-      uses: actions/setup-node@v3
+      uses: actions/setup-node@v4
       with:
         node-version: '18'
 
     - name: Install dependencies
-      run: npm install
+      run: npm ci
 
-    # - name: Lint and Test
-    #   run: npm test
+    - name: Unit tests
+      run: npm test
+
+    - name: Build Docker image
+      run: docker build -t "$IMAGE:latest" -t "$IMAGE:${{ github.sha }}" .
+
+    # Start the built image with a throwaway secret and an allowlist entry, then check
+    # it serves, rejects a bad secret and rejects an injection attempt before kubectl runs.
+    - name: Smoke test image
+      run: |
+        set -eu
+        SMOKE_SECRET="$(openssl rand -hex 32)"
+        docker run -d --name smoke -p 3000:3000 -e WEBHOOK_SECRET="$SMOKE_SECRET" "$IMAGE:latest"
+        for i in $(seq 1 20); do curl -fsS http://127.0.0.1:3000/ && break; sleep 1; done
+        code() { curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:3000/webhook -H 'Content-Type: application/json' "$@"; }
+        test "$(code -H 'x-webhook-signature: wrong' -d '{"inputs":{"deployment":"vsdp-admin","namespace":"development"}}')" = 401
+        test "$(code -H "x-webhook-signature: $SMOKE_SECRET" -d '{"inputs":{"deployment":"x; id","namespace":"development"}}')" = 400
+        test "$(code -H "x-webhook-signature: $SMOKE_SECRET" -d '{"inputs":{"deployment":"coredns","namespace":"kube-system"}}')" = 403
+        test -z "$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$IMAGE:latest" | grep -i secret || true)"
+        test "$(docker inspect -f '{{.Config.User}}' "$IMAGE:latest")" = node
+        docker logs smoke
+        docker rm -f smoke
 
     # Pull requests only build the image. Pushing :latest from a PR would replace the
     # image the cluster deploys from (imagePullPolicy: Always) before the PR is merged.
     - name: Log in to Docker Hub
       if: github.event_name == 'push'
-      uses: docker/login-action@v2
+      uses: docker/login-action@v3
       with:
         username: ${{ secrets.DOCKER_USERNAME }}
         password: ${{ secrets.DOCKER_PASSWORD }}
 
-    - name: Build Docker image
-      run: docker build --build-arg GITHUB_SECRET=${{ secrets.GITHUB_SECRET }} --build-arg PORT=${{ vars.PORT }} -t ${{ secrets.DOCKER_USERNAME }}/whale-k8s-webhook-server:latest .
-
     - name: Push Docker image
       if: github.event_name == 'push'
-      run: docker push ${{ secrets.DOCKER_USERNAME }}/whale-k8s-webhook-server:latest
+      run: |
+        docker push "$IMAGE:${{ github.sha }}"
+        docker push "$IMAGE:latest"
