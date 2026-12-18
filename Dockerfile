@@ -1,4 +1,3 @@
-# Use an official Node.js runtime as the base image
 FROM node:18-alpine
 
 # Install kubectl. Pinned to the cluster's version (k3s v1.36.2) so a rebuild does not
@@ -9,28 +8,20 @@ RUN apk add --no-cache curl && \
     install -o root -g root -m 0755 kubectl /usr/local/bin/kubectl && \
     rm kubectl
 
-# Set the working directory
 WORKDIR /usr/src/app
 
-# Copy package.json and install dependencies
 COPY package*.json ./
-RUN npm install --production
+RUN npm ci --omit=dev && npm cache clean --force
 
-# Copy the rest of the application code
 COPY ./src ./src
-
-# Set environment variables
-ARG GITHUB_SECRET
-ARG PORT
-ENV GITHUB_SECRET=$GITHUB_SECRET
-ENV PORT=$PORT
-
-# Expose the port the application runs on
-EXPOSE $PORT
-
-# Copy the entrypoint script
 COPY entrypoint.sh /usr/src/app/entrypoint.sh
-RUN chmod +x /usr/src/app/entrypoint.sh
+RUN chmod 0755 /usr/src/app/entrypoint.sh
 
-# Start the application
+# No secrets in the image: WEBHOOK_SECRET (and WEBHOOK_SECRET_OLD during a rotation)
+# come from the github-webhook-secret Secret at runtime.
+ENV PORT=3000
+EXPOSE 3000
+
+USER node
+
 CMD ["/usr/src/app/entrypoint.sh"]

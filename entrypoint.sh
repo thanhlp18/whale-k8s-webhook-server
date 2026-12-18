@@ -1,7 +1,4 @@
 #!/bin/sh
-
-# Set the AUTHORIZATION_TOKEN environment variable
-export AUTHORIZATION_TOKEN=$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)
-
-# Start the application
-node src/server.js
+# kubectl finds the service-account token itself (in-cluster config); it is not copied
+# into the environment.
+exec node src/server.js
