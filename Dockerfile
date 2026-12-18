@@ -1,4 +1,5 @@
-FROM node:18-alpine
+# Node 22 LTS (Node 18 is end-of-life since 2025-04).
+FROM node:22-alpine
 
 # Install kubectl. Pinned to the cluster's version (k3s v1.36.2) so a rebuild does not
 # silently pick up whatever "stable" is that day.
