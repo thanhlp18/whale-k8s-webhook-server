@@ -15,6 +15,8 @@ env:
   # Registry + image name live here only (a move to another registry changes these lines).
   REGISTRY: asia-southeast1-docker.pkg.dev
   IMAGE: asia-southeast1-docker.pkg.dev/vsdp-application/viethope/whale-k8s-webhook-server
+  # Second copy for clusters outside VietHope (FME/LMS). Public package, no secrets in the image.
+  GHCR_IMAGE: ghcr.io/thanhlp18/whale-k8s-webhook-server
 
 jobs:
   build:
@@ -23,6 +25,7 @@ jobs:
     permissions:
       contents: read
       id-token: write # WIF: exchange the GitHub OIDC token for a short-lived GAR push token
+      packages: write # push the GHCR copy with GITHUB_TOKEN
 
     steps:
     - name: Checkout repository
@@ -40,7 +43,12 @@ jobs:
       run: npm test
 
     - name: Build Docker image
-      run: docker build -t "$IMAGE:latest" -t "$IMAGE:${GITHUB_SHA::7}" .
+      run: |
+        docker build \
+          --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+          --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+          -t "$IMAGE:latest" -t "$IMAGE:${GITHUB_SHA::7}" \
+          -t "$GHCR_IMAGE:latest" -t "$GHCR_IMAGE:${GITHUB_SHA::7}" .
 
     # Start the built image with a throwaway secret and an allowlist entry, then check
     # it serves, rejects a bad secret and rejects an injection attempt before kubectl runs.
@@ -83,3 +91,20 @@ jobs:
       run: |
         docker push "$IMAGE:${GITHUB_SHA::7}"
         docker push "$IMAGE:latest"
+
+    - name: Log in to GHCR
+      if: github.event_name == 'push'
+      uses: docker/login-action@v3
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+
+    # Same local image as the GAR push, so both registries serve the same content.
+    - name: Push GHCR copy
+      if: github.event_name == 'push'
+      run: |
+        docker push "$GHCR_IMAGE:${GITHUB_SHA::7}"
+        docker push "$GHCR_IMAGE:latest"
+        echo "GAR:  $(docker buildx imagetools inspect "$IMAGE:${GITHUB_SHA::7}" --format '{{json .Manifest.Digest}}')"
+        echo "GHCR: $(docker buildx imagetools inspect "$GHCR_IMAGE:${GITHUB_SHA::7}" --format '{{json .Manifest.Digest}}')"
